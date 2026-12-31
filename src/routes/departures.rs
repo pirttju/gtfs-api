@@ -105,15 +105,16 @@ pub async fn stop_departures(
         return Ok(Json(items));
     }
 
-    // Today / future: static timetable (calendar + calendar_dates) LEFT JOIN live executions
+    // Compute GTFS service-day midnight once ("noon minus 12 hours" handles DST accurately)
+    let service_midnight = feed
+        .timezone
+        .from_local_datetime(&service_date.and_hms_opt(12, 0, 0).unwrap())
+        .earliest()
+        .unwrap()
+        - Duration::hours(12);
+
     let default_from = if service_date == local_today {
-        let midnight = feed
-            .timezone
-            .from_local_datetime(&service_date.and_hms_opt(12, 0, 0).unwrap())
-            .earliest()
-            .unwrap()
-            - Duration::hours(12);
-        ((local_now - midnight).num_seconds() as i32 - 300).max(0) // Include 5m ago for delayed trips
+        ((local_now - service_midnight).num_seconds() as i32 - 300).max(0) // Include 5m ago for delayed trips
     } else {
         0
     };
@@ -195,25 +196,44 @@ pub async fn stop_departures(
 
     let items = rows
         .into_iter()
-        .map(|r| StopDepartureDto {
-            service_date,
-            trip_id: r.get(0),
-            stop_sequence: r.get(1),
-            route_id: r.get(2),
-            route_short_name: r.get(3),
-            route_type: r.get(4),
-            direction_id: r.get(5),
-            trip_headsign: r.get(6),
-            block_id: r.get(7),
-            scheduled_departure_sec: r.get(8),
-            scheduled_departure_at: r.get(9),
-            actual_departure_at: r.get(10),
-            departure_delay_sec: r.get(11),
-            trip_schedule_relationship: r.get(12),
-            stop_schedule_relationship: r.get(13),
-            vehicle_id: r.get(14),
-            vehicle_label: r.get(15),
-            vehicle_license_plate: r.get(16),
+        .map(|r| {
+            let scheduled_departure_sec: Option<i32> = r.get(8);
+            let scheduled_departure_at: Option<DateTime<Utc>> = r
+                .get::<_, Option<DateTime<Utc>>>(9)
+                .or_else(|| {
+                    scheduled_departure_sec.map(|sec| {
+                        (service_midnight + Duration::seconds(sec as i64)).with_timezone(&Utc)
+                    })
+                });
+
+            let departure_delay_sec: Option<i32> = r.get(11);
+            let actual_departure_at: Option<DateTime<Utc>> = r
+                .get::<_, Option<DateTime<Utc>>>(10)
+                .or_else(|| match (scheduled_departure_at, departure_delay_sec) {
+                    (Some(sched), Some(delay)) => Some(sched + Duration::seconds(delay as i64)),
+                    _ => None,
+                });
+
+            StopDepartureDto {
+                service_date,
+                trip_id: r.get(0),
+                stop_sequence: r.get(1),
+                route_id: r.get(2),
+                route_short_name: r.get(3),
+                route_type: r.get(4),
+                direction_id: r.get(5),
+                trip_headsign: r.get(6),
+                block_id: r.get(7),
+                scheduled_departure_sec,
+                scheduled_departure_at,
+                actual_departure_at,
+                departure_delay_sec,
+                trip_schedule_relationship: r.get(12),
+                stop_schedule_relationship: r.get(13),
+                vehicle_id: r.get(14),
+                vehicle_label: r.get(15),
+                vehicle_license_plate: r.get(16),
+            }
         })
         .collect();
 
