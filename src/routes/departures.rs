@@ -62,7 +62,7 @@ pub async fn stop_departures(
                         te.route_id, te.route_short_name, te.route_type, te.direction_id,
                         te.trip_headsign, te.block_id,
                         ste.scheduled_departure_at, ste.actual_departure_at, ste.departure_delay_sec,
-                        COALESCE(te.schedule_relationship, 0), ste.schedule_relationship,
+                        COALESCE(te.schedule_relationship, 0::int2), ste.schedule_relationship,
                         te.vehicle_id, te.vehicle_label, te.vehicle_license_plate
                  FROM gtfs_history.stop_time_executions ste
                  LEFT JOIN gtfs_history.trip_executions te
@@ -148,7 +148,7 @@ pub async fn stop_departures(
                 FROM gtfs_static.calendar_dates
                 WHERE feed_id = $1 AND service_date = $2::date AND exception_type = 2
              )
-             SELECT st.trip_id, st.stop_sequence,
+             SELECT tk.key AS trip_id, st.stop_sequence,
                     r.route_id, r.route_short_name, r.route_type, t.direction_id,
                     COALESCE(st.stop_headsign, t.trip_headsign), t.block_id,
                     st.departure_sec,
@@ -164,17 +164,32 @@ pub async fn stop_departures(
                ON s.service_id = t.service_id
              JOIN gtfs_static.routes r
                ON r.feed_id = t.feed_id AND r.route_id = t.route_id
+             CROSS JOIN LATERAL (
+                SELECT CASE
+                    WHEN $7::bool AND t.start_time_sec IS NOT NULL
+                    THEN t.route_id || ':' || COALESCE(t.direction_id, -1) || ':' || t.start_time_sec
+                    ELSE st.trip_id
+                END AS key
+             ) tk
              LEFT JOIN gtfs_history.trip_executions te
-               ON te.service_date = $2::date AND te.feed_id = st.feed_id AND te.trip_id = st.trip_id
+               ON te.service_date = $2::date AND te.feed_id = st.feed_id AND te.trip_id = tk.key
              LEFT JOIN gtfs_history.stop_time_executions ste
                ON ste.service_date = $2::date AND ste.feed_id = st.feed_id
-              AND ste.trip_id = st.trip_id AND ste.stop_sequence = st.stop_sequence
+              AND ste.trip_id = tk.key AND ste.stop_sequence = st.stop_sequence
              WHERE st.feed_id = $1
                AND st.stop_id = $3
                AND st.departure_sec BETWEEN $4 AND $5
              ORDER BY st.departure_sec ASC
              LIMIT $6",
-            &[&feed.feed_id, &service_date, &stop_id, &from_sec, &to_sec, &limit],
+            &[
+                &feed.feed_id,
+                &service_date,
+                &stop_id,
+                &from_sec,
+                &to_sec,
+                &limit,
+                &feed.is_composite_trip_key,
+            ],
         )
         .await?;
 
@@ -401,9 +416,9 @@ pub struct RoutePunctualityDto {
     pub from: NaiveDate,
     pub to: NaiveDate,
     pub total_stop_observations: i64,
-    pub early_count: i64,        // delay < -60s
-    pub on_time_count: i64,      // -60s <= delay <= 180s
-    pub late_count: i64,         // delay > 180s
+    pub early_count: i64,   // delay < -60s
+    pub on_time_count: i64, // -60s <= delay <= 180s
+    pub late_count: i64,    // delay > 180s
     pub canceled_trips: i64,
     pub avg_delay_sec: Option<f64>,
     pub p50_delay_sec: Option<f64>,

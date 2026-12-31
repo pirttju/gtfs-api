@@ -8,8 +8,10 @@ use std::time::Duration;
 #[derive(Debug, Clone)]
 pub struct FeedMeta {
     pub feed_id: i16,
+    #[allow(dead_code)]
     pub slug: String,
     pub timezone: Tz,
+    pub is_composite_trip_key: bool,
 }
 
 #[derive(Clone)]
@@ -40,7 +42,9 @@ impl AppState {
         let client = self.pg.get().await?;
         let row = client
             .query_opt(
-                "SELECT feed_id, slug, timezone FROM meta.feeds WHERE slug = $1",
+                "SELECT feed_id, slug, timezone, trip_key_mode
+                 FROM meta.feeds
+                 WHERE slug = $1",
                 &[&slug],
             )
             .await?;
@@ -51,10 +55,12 @@ impl AppState {
                 let timezone: Tz = tz_str
                     .parse()
                     .map_err(|_| anyhow::anyhow!("invalid timezone '{tz_str}' for '{slug}'"))?;
+                let mode: String = r.get(3);
                 Some(FeedMeta {
                     feed_id: r.get(0),
                     slug: r.get(1),
                     timezone,
+                    is_composite_trip_key: mode == "composite",
                 })
             }
             None => None,
