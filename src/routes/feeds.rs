@@ -191,6 +191,93 @@ pub async fn search_stops(
 }
 
 #[derive(Deserialize)]
+pub struct AllStopsQuery {
+    /// 1-based page number (default: 1)
+    pub page: Option<i64>,
+    /// Stops per page (default: 1000, max: 5000)
+    pub limit: Option<i64>,
+}
+
+#[derive(Serialize)]
+pub struct PaginatedStopsDto {
+    pub page: i64,
+    pub limit: i64,
+    pub total: i64,
+    pub total_pages: i64,
+    pub has_more: bool,
+    pub stops: Vec<StopDto>,
+}
+
+/// `GET /api/v1/feeds/{slug}/stops/all?page=1&limit=1000`
+pub async fn list_all_stops(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Query(q): Query<AllStopsQuery>,
+) -> Result<Json<PaginatedStopsDto>, ApiError> {
+    let page = q.page.unwrap_or(1);
+    if page < 1 {
+        return Err(ApiError::BadRequest("'page' must be >= 1".into()));
+    }
+
+    let limit = q.limit.unwrap_or(1000).clamp(1, 5000);
+    let offset = (page - 1).saturating_mul(limit);
+
+    let feed = state.resolve_feed(&slug).await?;
+    let client = state.pg.get().await?;
+
+    let total: i64 = client
+        .query_one(
+            "SELECT COUNT(*)::bigint FROM gtfs_static.stops WHERE feed_id = $1",
+            &[&feed.feed_id],
+        )
+        .await?
+        .get(0);
+
+    let rows = client
+        .query(
+            "SELECT stop_id, stop_code, stop_name, platform_code, location_type, parent_station,
+                    ST_Y(geom::geometry) AS lat, ST_X(geom::geometry) AS lon
+             FROM gtfs_static.stops
+             WHERE feed_id = $1
+             ORDER BY stop_id ASC
+             LIMIT $2 OFFSET $3",
+            &[&feed.feed_id, &limit, &offset],
+        )
+        .await?;
+
+    let stops: Vec<StopDto> = rows
+        .into_iter()
+        .map(|r| StopDto {
+            stop_id: r.get(0),
+            stop_code: r.get(1),
+            stop_name: r.get(2),
+            platform_code: r.get(3),
+            location_type: r.get(4),
+            parent_station: r.get(5),
+            lat: r.get(6),
+            lon: r.get(7),
+            distance_m: None,
+        })
+        .collect();
+
+    let total_pages = if total == 0 {
+        0
+    } else {
+        (total + limit - 1) / limit
+    };
+    let has_more = offset.saturating_add(stops.len() as i64) < total;
+
+    Ok(Json(PaginatedStopsDto {
+        page,
+        limit,
+        total,
+        total_pages,
+        has_more,
+        stops,
+    }))
+}
+
+#[derive(Deserialize)]
 pub struct AlertsQuery {
     pub active_only: Option<bool>,
     pub route_id: Option<String>,

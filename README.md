@@ -49,11 +49,12 @@ Press `Ctrl+C` (or send `SIGTERM`) for graceful shutdown.
 
 ### Static Reference & Service Alerts
 
-| Method & Path                     | Query Params                                                     | Description                                    |
-| :-------------------------------- | :--------------------------------------------------------------- | :--------------------------------------------- |
-| `GET /api/v1/feeds/{slug}/routes` | —                                                                | All routes for a feed                          |
-| `GET /api/v1/feeds/{slug}/stops`  | `q` **or** `lat`, `lon`, `radius_m`, `limit`                     | Text search or PostGIS radius search for stops |
-| `GET /api/v1/feeds/{slug}/alerts` | `active_only` _(default `true`)_, `route_id`, `stop_id`, `limit` | Active or historical service alerts            |
+| Method & Path                        | Query Params                                                     | Description                                    |
+| :----------------------------------- | :--------------------------------------------------------------- | :--------------------------------------------- |
+| `GET /api/v1/feeds/{slug}/routes`    | —                                                                | All routes for a city                          |
+| `GET /api/v1/feeds/{slug}/stops`     | `q` **or** `lat`, `lon`, `radius_m`, `limit`                     | Text search or PostGIS radius search for stops |
+| `GET /api/v1/feeds/{slug}/stops/all` | `page` _(default `1`)_, `limit` _(default `1000`, max `5000`)_   | Paginated list of all stops                    |
+| `GET /api/v1/feeds/{slug}/alerts`    | `active_only` _(default `true`)_, `route_id`, `stop_id`, `limit` | Active or historical service alerts            |
 
 ### Departures, Past Trips & Punctuality
 

@@ -16,6 +16,7 @@ pub fn build_router(state: AppState) -> Router {
         // Per-feed static reference & alerts
         .route("/api/v1/feeds/{slug}/routes", get(feeds::list_routes))
         .route("/api/v1/feeds/{slug}/stops", get(feeds::search_stops))
+        .route("/api/v1/feeds/{slug}/stops/all", get(feeds::list_all_stops))
         .route("/api/v1/feeds/{slug}/alerts", get(feeds::list_alerts))
         // Departures, trip executions, blocks & punctuality
         .route(
