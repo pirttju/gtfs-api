@@ -6,6 +6,7 @@ pub mod vehicles;
 use crate::state::AppState;
 use axum::routing::get;
 use axum::Router;
+use std::collections::HashMap;
 
 pub fn build_router(state: AppState) -> Router {
     Router::new()
