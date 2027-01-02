@@ -277,6 +277,38 @@ pub async fn list_all_stops(
     }))
 }
 
+/// `GET /api/v1/feeds/{slug}/stops/{stop_id}`
+pub async fn get_stop(
+    State(state): State<AppState>,
+    Path((slug, stop_id)): Path<(String, String)>,
+) -> Result<Json<StopDto>, ApiError> {
+    let feed = state.resolve_feed(&slug).await?;
+    let client = state.pg.get().await?;
+
+    let row = client
+        .query_opt(
+            "SELECT stop_id, stop_code, stop_name, platform_code, location_type, parent_station,
+                    ST_Y(geom::geometry) AS lat, ST_X(geom::geometry) AS lon
+             FROM gtfs_static.stops
+             WHERE feed_id = $1 AND stop_id = $2",
+            &[&feed.feed_id, &stop_id],
+        )
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("Stop '{stop_id}' not found in '{slug}'")))?;
+
+    Ok(Json(StopDto {
+        stop_id: row.get(0),
+        stop_code: row.get(1),
+        stop_name: row.get(2),
+        platform_code: row.get(3),
+        location_type: row.get(4),
+        parent_station: row.get(5),
+        lat: row.get(6),
+        lon: row.get(7),
+        distance_m: None,
+    }))
+}
+
 #[derive(Deserialize)]
 pub struct AlertsQuery {
     pub active_only: Option<bool>,
